@@ -2,124 +2,189 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <title>高安全性筆壓簽章系統 - GitHub 版</title>
+    <title>飯店安全入裝置簽章系統</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <style>
-        :root { --primary: #007bff; --success: #28a745; --danger: #dc3545; }
-        body { font-family: sans-serif; background: #f4f7f9; display: flex; flex-direction: column; align-items: center; padding: 20px; margin: 0; }
-        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.1); max-width: 600px; width: 100%; text-align: center; }
-        .viewport-wrapper { position: relative; width: 100%; aspect-ratio: 4/3; background: #000; border-radius: 8px; overflow: hidden; margin: 20px 0; display: none; touch-action: none; }
-        #video { width: 100%; height: 100%; object-fit: cover; }
+        :root { --primary: #1a73e8; --success: #34a853; --danger: #ea4335; --dark: #202124; }
+        body { font-family: "Microsoft JhengHei", sans-serif; background: #f8f9fa; margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .card { background: white; padding: 25px; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); width: 90%; max-width: 700px; text-align: center; }
+        .contract-preview { font-size: 13px; color: #5f6368; text-align: left; background: #f1f3f4; padding: 15px; border-radius: 8px; margin-bottom: 15px; max-height: 100px; overflow-y: auto; border: 1px solid #dadce0; }
+        .viewport-wrapper { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 12px; overflow: hidden; margin-bottom: 20px; display: none; touch-action: none; }
+        #video { width: 100%; height: 100%; object-fit: cover; opacity: 0.6; }
         #sig-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; cursor: crosshair; }
-        .btn { padding: 15px 30px; font-size: 16px; font-weight: bold; border: none; border-radius: 50px; cursor: pointer; color: white; margin: 10px 0; width: 100%; }
-        #status { margin: 10px; color: #555; font-size: 14px; }
-        #result-img { width: 100%; display: none; margin-top: 15px; border: 1px solid #ccc; }
+        .controls { display: flex; gap: 10px; flex-wrap: wrap; }
+        .btn { flex: 1; padding: 14px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.2s; font-size: 16px; }
+        .btn-start { background: var(--primary); color: white; }
+        .btn-clear { background: #dadce0; color: var(--dark); }
+        .btn-save { background: var(--success); color: white; display: none; }
+        #status { margin-top: 15px; font-size: 14px; color: #70757a; }
+        #thanks-screen { display: none; animation: fadeIn 0.5s; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
     </style>
 </head>
 <body>
 
-<div class="card">
-    <h2>高安全性筆壓簽章系統</h2>
-    <p id="status">GitHub Pages 安全環境已就緒</p>
-
-    <button id="btn-start" class="btn" style="background:var(--success)">啟動相機與定位</button>
-
-    <div id="container" class="viewport-wrapper">
-        <video id="video" autoplay playsinline muted></video>
-        <canvas id="sig-canvas"></canvas>
+<div class="card" id="main-card">
+    <div id="setup-screen">
+        <h2>Hotel Check-in 數位簽署</h2>
+        <div class="contract-preview">
+            【入住協議重要條款】<br>
+            1. 本飯店全館禁菸，違者收清潔費 NT$3,000。<br>
+            2. 退房時間為上午 11:00，逾時將酌收費用。<br>
+            3. 立約人同意遵守飯店安全管理規範，並確認上方拍攝之人像為本人。
+        </div>
+        <button id="btn-start" class="btn btn-start">確認條款並啟動簽署</button>
     </div>
 
-    <button id="btn-save" class="btn" style="background:var(--primary); display:none;">完成簽署並上傳</button>
-    
-    <img id="result-img">
+    <div id="sign-screen" style="display:none;">
+        <div class="viewport-wrapper" id="container">
+            <video id="video" autoplay playsinline muted></video>
+            <canvas id="sig-canvas"></canvas>
+        </div>
+        <div class="controls">
+            <button id="btn-clear" class="btn btn-clear">清除重簽</button>
+            <button id="btn-save" class="btn btn-save">完成入住簽署</button>
+        </div>
+    </div>
+
+    <div id="thanks-screen">
+        <h1 style="color: var(--success);">✔ 感謝入住</h1>
+        <p>您的簽署已完成並加密存證。</p>
+        <p id="hash-display" style="font-family: monospace; font-size: 12px; color: #999;"></p>
+        <button onclick="location.reload()" class="btn btn-clear">返回</button>
+    </div>
+
+    <p id="status"></p>
 </div>
 
 <script>
-    const GAS_URL = "https://script.google.com/macros/s/AKfycbyz2MJmGJZJXXkr1UBuGouaWoQt29kprpGNLbID1wpMKDfYPuUZZyfh52VtI-VsVGfN/exec"; // <-- 修改這裡
-
-    const btnStart = document.getElementById('btn-start');
-    const btnSave = document.getElementById('btn-save');
-    const status = document.getElementById('status');
-    const video = document.getElementById('video');
-    const canvas = document.getElementById('sig-canvas');
-    const ctx = canvas.getContext('2d');
+    const GAS_URL = "你的_GAS_網址/exec";
     
-    let stream, isDrawing = false, coords = "未知";
-
-    // 啟動流程
-    btnStart.onclick = async () => {
-        try {
-            status.innerText = "授權中...";
-            // 直接請求，GitHub Pages 環境會彈出標準權限視窗
-            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
-            video.srcObject = stream;
-            
-            navigator.geolocation.getCurrentPosition(p => {
-                coords = `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`;
-            });
-
-            btnStart.style.display = 'none';
-            document.getElementById('container').style.display = 'block';
-            btnSave.style.display = 'block';
-            
-            canvas.width = canvas.offsetWidth;
-            canvas.height = canvas.offsetHeight;
-            initDrawing();
-            status.innerText = "請在螢幕上簽名";
-        } catch (e) {
-            alert("錯誤: " + e.message);
-            status.innerText = "無法存取相機";
-        }
+    const elements = {
+        setup: document.getElementById('setup-screen'),
+        sign: document.getElementById('sign-screen'),
+        thanks: document.getElementById('thanks-screen'),
+        video: document.getElementById('video'),
+        canvas: document.getElementById('sig-canvas'),
+        status: document.getElementById('status'),
+        hashText: document.getElementById('hash-display')
     };
 
-    function initDrawing() {
-        ctx.strokeStyle = "red"; ctx.lineCap = "round"; ctx.lineJoin = "round";
-        const getPos = (e) => {
-            const r = canvas.getBoundingClientRect();
-            return { x: e.clientX - r.left, y: e.clientY - r.top };
-        };
-        canvas.onpointerdown = (e) => { isDrawing = true; ctx.beginPath(); const p = getPos(e); ctx.moveTo(p.x, p.y); canvas.setPointerCapture(e.pointerId); };
-        canvas.onpointermove = (e) => {
-            if(!isDrawing) return;
-            const p = getPos(e);
-            ctx.lineWidth = 1 + (e.pressure || 0.5) * 10;
+    const ctx = elements.canvas.getContext('2d');
+    let isDrawing = false, stream, coords = "N/A";
+
+    // --- 1. 雜湊校驗 (SHA-256) ---
+    async function generateHash(data) {
+        const msgUint8 = new TextEncoder().encode(data + Date.now());
+        const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
+        return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    // --- 2. 啟動相機與定位 ---
+    document.getElementById('btn-start').onclick = async () => {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+            elements.video.srcObject = stream;
+            navigator.geolocation.getCurrentPosition(p => coords = `${p.coords.latitude},${p.coords.longitude}`);
+            
+            elements.setup.style.display = 'none';
+            elements.sign.style.display = 'block';
+            document.getElementById('container').style.display = 'block';
+            document.getElementById('btn-save').style.display = 'block';
+            
+            resizeCanvas();
+            initPointerEvents();
+        } catch (e) { alert("請允許相機存取以完成 Check-in"); }
+    };
+
+    function resizeCanvas() {
+        const rect = elements.canvas.getBoundingClientRect();
+        elements.canvas.width = rect.width;
+        elements.canvas.height = rect.height;
+    }
+
+    // --- 3. 繪圖邏輯與清空 ---
+    function initPointerEvents() {
+        ctx.strokeStyle = "#1a73e8"; ctx.lineWidth = 3; ctx.lineCap = "round";
+        const getXY = e => ({ x: e.offsetX, y: e.offsetY });
+        
+        elements.canvas.onpointerdown = e => { isDrawing = true; ctx.beginPath(); ctx.moveTo(getXY(e).x, getXY(e).y); };
+        elements.canvas.onpointermove = e => {
+            if (!isDrawing) return;
+            const p = getXY(e);
+            ctx.lineWidth = 1 + (e.pressure || 0.5) * 8;
             ctx.lineTo(p.x, p.y); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(p.x, p.y);
         };
-        canvas.onpointerup = () => isDrawing = false;
+        elements.canvas.onpointerup = () => isDrawing = false;
+        
+        document.getElementById('btn-clear').onclick = () => ctx.clearRect(0, 0, elements.canvas.width, elements.canvas.height);
     }
 
-    btnSave.onclick = async () => {
-        status.innerText = "處理中，請稍候...";
-        btnSave.disabled = true;
-
-        const temp = document.createElement('canvas');
-        temp.width = canvas.width; temp.height = canvas.height;
-        const tCtx = temp.getContext('2d');
-        tCtx.drawImage(video, 0, 0, temp.width, temp.height);
-        tCtx.drawImage(canvas, 0, 0);
+    // --- 4. 疊加合約與指定位置合成 ---
+    document.getElementById('btn-save').onclick = async () => {
+        elements.status.innerText = "正在加密上傳...";
         
-        tCtx.fillStyle = "yellow"; tCtx.font = "16px Arial";
-        tCtx.fillText(`GPS: ${coords} | ${new Date().toLocaleString()}`, 10, temp.height - 10);
+        // 建立 A4 比例離屏畫布 (2480x3508)
+        const offCanvas = document.createElement('canvas');
+        offCanvas.width = 1240; offCanvas.height = 1754; // 取 A4 一半尺寸確保清晰度
+        const oCtx = offCanvas.getContext('2d');
 
-        const base64 = temp.toDataURL('image/png');
+        // 背景與合約文字
+        oCtx.fillStyle = "#ffffff"; oCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+        oCtx.fillStyle = "#000000"; oCtx.font = "bold 40px Microsoft JhengHei";
+        oCtx.fillText("飯店入住協議存證 (Digital Check-in)", 80, 100);
+        
+        oCtx.font = "24px Microsoft JhengHei";
+        const lines = [
+            "1. 立約人確認已知悉館內禁止吸菸規範。",
+            "2. 同意提供下方人像與 GPS 位置作為安全入住憑證。",
+            "3. 簽名即代表認同本飯店之個資處理與住房條款。"
+        ];
+        lines.forEach((l, i) => oCtx.fillText(l, 80, 200 + (i * 40)));
 
-        // 傳送到 GAS
+        // 指定位置：右下角區塊 (指定位置: 簽名與人像)
+        const boxX = 750, boxY = 1300, boxW = 400, boxH = 300;
+        
+        // 畫入人像 (半透明背景效果)
+        oCtx.globalAlpha = 0.8;
+        oCtx.drawImage(elements.video, boxX, boxY, boxW, boxH);
+        oCtx.globalAlpha = 1.0;
+        
+        // 畫入簽名筆跡
+        oCtx.drawImage(elements.canvas, boxX, boxY, boxW, boxH);
+        
+        // 畫出簽名框線
+        oCtx.strokeStyle = "#ccc"; oCtx.strokeRect(boxX, boxY, boxW, boxH);
+        oCtx.fillText("立約人簽署區", boxX, boxY - 10);
+
+        // 浮水印與 Hash
+        const hash = await generateHash(offCanvas.toDataURL());
+        oCtx.font = "16px monospace"; oCtx.fillStyle = "#999";
+        oCtx.fillText(`Fingerprint: ${hash}`, 80, offCanvas.height - 50);
+        oCtx.fillText(`GPS: ${coords} | Time: ${new Date().toLocaleString()}`, 80, offCanvas.height - 80);
+
+        const finalData = offCanvas.toDataURL('image/png');
+
+        // --- 5. 離線緩存與傳送 ---
         try {
-            const resp = await fetch(GAS_URL, {
-                method: "POST",
-                mode: "no-cors", // 重要：避免 CORS 阻擋
-                body: JSON.stringify({ image: base64 })
-            });
-            status.innerText = "已完成上傳至 Google Drive";
-            btnSave.style.display = 'none';
-            document.getElementById('container').style.display = 'none';
-            document.getElementById('result-img').src = base64;
-            document.getElementById('result-img').style.display = 'block';
+            await fetch(GAS_URL, { method: "POST", mode: "no-cors", body: JSON.stringify({ image: finalData, hash: hash }) });
+            showThanks(hash);
         } catch (e) {
-            status.innerText = "上傳失敗，但圖片已產製完成。";
+            // 簡易離線存儲 (LocalStorage)
+            localStorage.setItem('offline_sign_' + Date.now(), finalData);
+            elements.status.innerText = "偵測到離線，已暫存於裝置。";
+            showThanks("OFFLINE_SAVED");
         }
     };
+
+    function showThanks(hash) {
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        elements.sign.style.display = 'none';
+        elements.thanks.style.display = 'block';
+        elements.hashText.innerText = "數位指紋: " + hash;
+    }
 </script>
+
 </body>
 </html>
