@@ -1,1 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>高安全性筆壓簽章系統 - GitHub 版</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        :root { --primary: #007bff; --success: #28a745; --danger: #dc3545; }
+        body { font-family: sans-serif; background: #f4f7f9; display: flex; flex-direction: column; align-items: center; padding: 20px; margin: 0; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.1); max-width: 600px; width: 100%; text-align: center; }
+        .viewport-wrapper { position: relative; width: 100%; aspect-ratio: 4/3; background: #000; border-radius: 8px; overflow: hidden; margin: 20px 0; display: none; touch-action: none; }
+        #video { width: 100%; height: 100%; object-fit: cover; }
+        #sig-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; cursor: crosshair; }
+        .btn { padding: 15px 30px; font-size: 16px; font-weight: bold; border: none; border-radius: 50px; cursor: pointer; color: white; margin: 10px 0; width: 100%; }
+        #status { margin: 10px; color: #555; font-size: 14px; }
+        #result-img { width: 100%; display: none; margin-top: 15px; border: 1px solid #ccc; }
+    </style>
+</head>
+<body>
 
+<div class="card">
+    <h2>高安全性筆壓簽章系統</h2>
+    <p id="status">GitHub Pages 安全環境已就緒</p>
+
+    <button id="btn-start" class="btn" style="background:var(--success)">啟動相機與定位</button>
+
+    <div id="container" class="viewport-wrapper">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="sig-canvas"></canvas>
+    </div>
+
+    <button id="btn-save" class="btn" style="background:var(--primary); display:none;">完成簽署並上傳</button>
+    
+    <img id="result-img">
+</div>
+
+<script>
+    const GAS_URL = "你的_GAS_網頁應用程式_網址/exec"; // <-- 修改這裡
+
+    const btnStart = document.getElementById('btn-start');
+    const btnSave = document.getElementById('btn-save');
+    const status = document.getElementById('status');
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('sig-canvas');
+    const ctx = canvas.getContext('2d');
+    
+    let stream, isDrawing = false, coords = "未知";
+
+    // 啟動流程
+    btnStart.onclick = async () => {
+        try {
+            status.innerText = "授權中...";
+            // 直接請求，GitHub Pages 環境會彈出標準權限視窗
+            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+            video.srcObject = stream;
+            
+            navigator.geolocation.getCurrentPosition(p => {
+                coords = `${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}`;
+            });
+
+            btnStart.style.display = 'none';
+            document.getElementById('container').style.display = 'block';
+            btnSave.style.display = 'block';
+            
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+            initDrawing();
+            status.innerText = "請在螢幕上簽名";
+        } catch (e) {
+            alert("錯誤: " + e.message);
+            status.innerText = "無法存取相機";
+        }
+    };
+
+    function initDrawing() {
+        ctx.strokeStyle = "red"; ctx.lineCap = "round"; ctx.lineJoin = "round";
+        const getPos = (e) => {
+            const r = canvas.getBoundingClientRect();
+            return { x: e.clientX - r.left, y: e.clientY - r.top };
+        };
+        canvas.onpointerdown = (e) => { isDrawing = true; ctx.beginPath(); const p = getPos(e); ctx.moveTo(p.x, p.y); canvas.setPointerCapture(e.pointerId); };
+        canvas.onpointermove = (e) => {
+            if(!isDrawing) return;
+            const p = getPos(e);
+            ctx.lineWidth = 1 + (e.pressure || 0.5) * 10;
+            ctx.lineTo(p.x, p.y); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(p.x, p.y);
+        };
+        canvas.onpointerup = () => isDrawing = false;
+    }
+
+    btnSave.onclick = async () => {
+        status.innerText = "處理中，請稍候...";
+        btnSave.disabled = true;
+
+        const temp = document.createElement('canvas');
+        temp.width = canvas.width; temp.height = canvas.height;
+        const tCtx = temp.getContext('2d');
+        tCtx.drawImage(video, 0, 0, temp.width, temp.height);
+        tCtx.drawImage(canvas, 0, 0);
+        
+        tCtx.fillStyle = "yellow"; tCtx.font = "16px Arial";
+        tCtx.fillText(`GPS: ${coords} | ${new Date().toLocaleString()}`, 10, temp.height - 10);
+
+        const base64 = temp.toDataURL('image/png');
+
+        // 傳送到 GAS
+        try {
+            const resp = await fetch(GAS_URL, {
+                method: "POST",
+                mode: "no-cors", // 重要：避免 CORS 阻擋
+                body: JSON.stringify({ image: base64 })
+            });
+            status.innerText = "已完成上傳至 Google Drive";
+            btnSave.style.display = 'none';
+            document.getElementById('container').style.display = 'none';
+            document.getElementById('result-img').src = base64;
+            document.getElementById('result-img').style.display = 'block';
+        } catch (e) {
+            status.innerText = "上傳失敗，但圖片已產製完成。";
+        }
+    };
+</script>
+</body>
+</html>
